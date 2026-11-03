@@ -29,6 +29,23 @@
             pointer-events: none;
         }
 
+        /* パソコンからファイルをドラッグ中の案内表示 */
+        body.file-dragging::after {
+            content: 'ここに画像・動画をドロップ';
+            position: fixed;
+            inset: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 3px dashed #74caff;
+            border-radius: 12px;
+            background: rgba(0, 0, 0, 0.48);
+            color: white;
+            font: bold clamp(18px, 3vw, 30px) sans-serif;
+            pointer-events: none;
+            z-index: 2147483647;
+        }
+
         textarea {
             position: absolute;
             top: 40px;
@@ -69,11 +86,11 @@
             });
         </script>
         <!-- 隠しておく input[type=file] -->
-        <input type="file" id="fileInput" style="display:none;" multiple>
+        <input type="file" id="fileInput" style="display:none;" accept="image/*,video/*" multiple>
         <button id="customUploadBtn">🎨</button>
         <script>
             const customUploadBtn = document.getElementById('customUploadBtn');
-            customUploadBtn.addEventListener('click', () => fileInput.click());
+            customUploadBtn.addEventListener('click', () => document.getElementById('fileInput').click());
         </script>
     </div>
 
@@ -84,42 +101,88 @@
         let id_count = 0;          // 要素id用カウンタ
         let z_index_count = 0;     // 重なり順
 
-        // ファイルアップロード
+        // ファイル選択ボタンとドラッグ＆ドロップで共通の読み込み処理
         document.getElementById('fileInput').addEventListener('change', function (e) {
-            const files = e.target.files;
+            addMediaFiles(e.target.files);
+            // 同じファイルをもう一度選択できるようにする
+            e.target.value = '';
+        });
 
-            for (let file of files) {
-                // 画像
-                if (file.type.startsWith('image/')) {
+        function addMediaFiles(files, startX = 0, startY = 0) {
+            let count = 0;
+
+            for (const file of files) {
+                const isImage = file.type.startsWith('image/');
+                const isVideo = file.type.startsWith('video/');
+                if (!isImage && !isVideo) continue;
+
+                // 複数のファイルは少しずつ位置をずらして重ねる
+                const x = Math.max(0, Math.round(startX + count * 24));
+                const y = Math.max(0, Math.round(startY + count * 24));
+                count++;
+
+                if (isImage) {
                     const reader = new FileReader();
                     reader.onload = function (event) {
                         const img = new Image();
                         img.src = event.target.result;
-                        prepareElement(img);
-                    }
+                        prepareElement(img, x, y);
+                    };
                     reader.readAsDataURL(file);
-                }
-                // 動画 (mp4 / その他 video/*)
-                else if (file.type.startsWith('video/')) {
+                } else if (isVideo) {
                     const video = document.createElement('video');
                     video.src = URL.createObjectURL(file);
                     video.controls = true;
-                    video.loop = true
+                    video.loop = true;
                     video.width = 320; // 初期幅
-                    prepareElement(video);
+                    prepareElement(video, x, y);
                 }
             }
-            // input をリセット
-            e.target.value = '';
-        });
+        }
+
+        // OSのエクスプローラー/Finderなどからファイルをドロップして追加
+        function isFileDrag(e) {
+            return e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+        }
+
+        window.addEventListener('dragenter', function (e) {
+            if (!isFileDrag(e)) return;
+            e.preventDefault();
+            document.body.classList.add('file-dragging');
+        }, true);
+
+        window.addEventListener('dragover', function (e) {
+            if (!isFileDrag(e)) return;
+            e.preventDefault(); // ブラウザーにファイルを開かせない
+            e.dataTransfer.dropEffect = 'copy';
+            document.body.classList.add('file-dragging');
+        }, true);
+
+        window.addEventListener('dragleave', function (e) {
+            // ウィンドウの外へ出たときだけ案内を消す
+            if (e.clientX <= 0 || e.clientY <= 0 ||
+                e.clientX >= window.innerWidth || e.clientY >= window.innerHeight) {
+                document.body.classList.remove('file-dragging');
+            }
+        }, true);
+
+        window.addEventListener('drop', function (e) {
+            document.body.classList.remove('file-dragging');
+            if (!isFileDrag(e) && !(e.dataTransfer && e.dataTransfer.files.length)) return;
+            e.preventDefault(); // 画面の遷移を防ぐ
+            addMediaFiles(e.dataTransfer.files, e.clientX, e.clientY);
+        }, true);
+
+        window.addEventListener('blur', () => document.body.classList.remove('file-dragging'));
 
         /* 画像・動画共通の初期化処理 */
-        function prepareElement(elem) {
+        function prepareElement(elem, x = 0, y = 0) {
             id_count++;
             elem.id = `elem_${id_count}`;
             elem.classList.add('draggable');
-            elem.style.left = '0px';
-            elem.style.top = '0px';
+            elem.draggable = false; // 既存のクリック移動とブラウザー標準のドラッグを競合させない
+            elem.style.left = x + 'px';
+            elem.style.top = y + 'px';
             document.body.appendChild(elem);
             addControlButtons(elem);
         }
@@ -227,3 +290,4 @@
     </script>
 </body>
 </html>
+
